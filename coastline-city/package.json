@@ -1,0 +1,14 @@
+{
+  "name": "coastline-city-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A small, social 3D coastal city you can explore with friends.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "express": "^5.3.0",
+    "socket.io": "^4.8.1",
+    "three": "^0.187.0"
+  }
+}
