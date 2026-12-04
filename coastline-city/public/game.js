@@ -19,7 +19,7 @@ let playerId = null;
 let myName = "Wanderer";
 let roomCode = "COAST";
 let currentZone = "city";
-let player = { x: -3, z: -6, yaw: 0, action: "idle", energy: 82, moments: 0 };
+let player = { x: 0, z: 0, yaw: 0, action: "idle", energy: 82, moments: 0 };
 let localAvatar;
 let cameraYaw = 0;
 let cameraDistance = 10.5;
@@ -37,6 +37,9 @@ let lastClosestId = "";
 let toastTimer;
 let fpsFrames = 0;
 let fpsStart = performance.now();
+let fpsAverage = 60;
+let lastQualityAdjust = fpsStart;
+let renderScale = Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.15 : 1.45);
 let timeNow = 0;
 const keys = new Set();
 const touchMoves = new Set();
@@ -44,6 +47,7 @@ const remotes = new Map();
 const npcs = [];
 const targets = [];
 const solidRects = [];
+const sharedMaterials = new Map();
 const worldGroups = Object.fromEntries(zoneCodes.map((zone) => [zone, new THREE.Group()]));
 const colors = {
   sky: 0x9ac6c4,
@@ -57,7 +61,13 @@ const colors = {
 };
 
 function material(color, extra = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.88, ...extra });
+  const key = `${color}:${JSON.stringify(extra)}`;
+  let shared = sharedMaterials.get(key);
+  if (!shared) {
+    shared = new THREE.MeshStandardMaterial({ color, roughness: 0.88, ...extra });
+    sharedMaterials.set(key, shared);
+  }
+  return shared;
 }
 
 function box(group, x, y, z, width, height, depth, color, extra = {}) {
@@ -65,6 +75,7 @@ function box(group, x, y, z, width, height, depth, color, extra = {}) {
   mesh.position.set(x, y, z);
   mesh.castShadow = false;
   mesh.receiveShadow = false;
+  mesh.userData.staticGeometry = true;
   group.add(mesh);
   return mesh;
 }
@@ -73,8 +84,62 @@ function ground(group, x, y, z, width, depth, color, extra = {}) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), material(color, extra));
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(x, y, z);
+  mesh.userData.staticGeometry = true;
   group.add(mesh);
   return mesh;
+}
+
+// Collapse the many small, fixed town meshes into a few material batches.
+// This keeps the hand-built shapes while cutting WebGL draw calls sharply.
+function mergeStaticMeshes(group) {
+  const batches = new Map();
+  for (const mesh of [...group.children]) {
+    if (!mesh.isMesh || !mesh.userData.staticGeometry || Array.isArray(mesh.material)) continue;
+    const material = mesh.material;
+    if (!batches.has(material)) batches.set(material, []);
+    batches.get(material).push(mesh);
+  }
+  for (const [material, meshes] of batches) {
+    if (meshes.length < 2) continue;
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    for (const mesh of meshes) {
+      mesh.updateMatrix();
+      const geometry = mesh.geometry;
+      const position = geometry.getAttribute("position");
+      const normal = geometry.getAttribute("normal");
+      const uv = geometry.getAttribute("uv");
+      const index = geometry.index;
+      const normalMatrix = new THREE.Matrix3().getNormalMatrix(mesh.matrix);
+      const vertex = new THREE.Vector3();
+      const normalValue = new THREE.Vector3();
+      const count = index ? index.count : position.count;
+      for (let i = 0; i < count; i++) {
+        const vertexIndex = index ? index.getX(i) : i;
+        vertex.fromBufferAttribute(position, vertexIndex).applyMatrix4(mesh.matrix);
+        positions.push(vertex.x, vertex.y, vertex.z);
+        if (normal) {
+          normalValue.fromBufferAttribute(normal, vertexIndex).applyMatrix3(normalMatrix).normalize();
+          normals.push(normalValue.x, normalValue.y, normalValue.z);
+        }
+        if (uv) uvs.push(uv.getX(vertexIndex), uv.getY(vertexIndex));
+      }
+      group.remove(mesh);
+      geometry.dispose();
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    if (normals.length) geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    if (uvs.length) geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.computeBoundingSphere();
+    const merged = new THREE.Mesh(geometry, material);
+    merged.castShadow = false;
+    merged.receiveShadow = false;
+    merged.matrixAutoUpdate = false;
+    merged.updateMatrix();
+    group.add(merged);
+  }
 }
 
 function makeSign(group, x, y, z, label, tint = "#274a48") {
@@ -135,6 +200,7 @@ function addPalm(group, x, z, scale = 1, tilt = 0) {
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.21 * scale, 0.38 * scale, 4.3 * scale, 7), material(0x896946));
   trunk.position.set(x, 2.1 * scale, z);
   trunk.rotation.z = tilt;
+  trunk.userData.staticGeometry = true;
   group.add(trunk);
   const top = new THREE.Vector3(x + Math.sin(tilt) * 1.8 * scale, 4.1 * scale, z);
   for (let i = 0; i < 6; i++) {
@@ -143,6 +209,7 @@ function addPalm(group, x, z, scale = 1, tilt = 0) {
     frond.rotation.z = Math.cos(i * Math.PI / 3) * 0.48;
     frond.rotation.x = Math.sin(i * Math.PI / 3) * 0.42;
     frond.rotation.y = i * Math.PI / 3;
+    frond.userData.staticGeometry = true;
     group.add(frond);
   }
 }
@@ -394,12 +461,13 @@ function initScene() {
   scene.add(fill);
   createCity();
   createInteriors();
+  for (const group of Object.values(worldGroups)) mergeStaticMeshes(group);
   localAvatar = createAvatar("#e9bf8e");
   worldGroups.city.add(localAvatar);
   camera = new THREE.PerspectiveCamera(53, innerWidth / innerHeight, 0.1, 280);
   camera.position.set(0, 8, -12);
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", alpha: false });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.25 : 1.65));
+  renderer.setPixelRatio(renderScale);
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -562,8 +630,8 @@ function showToast(message) {
 function changeZone(zone, spawn = null) {
   const destination = zoneCodes.includes(zone) ? zone : "city";
   currentZone = destination;
-  player.x = spawn?.x ?? (destination === "city" ? -3 : 0);
-  player.z = spawn?.z ?? (destination === "city" ? -6 : 5.4);
+  player.x = spawn?.x ?? 0;
+  player.z = spawn?.z ?? (destination === "city" ? 0 : 5.4);
   player.yaw = 0;
   player.action = "idle";
   cameraYaw = 0;
@@ -697,7 +765,7 @@ function setupUI() {
     }
     myName = name.slice(0, 18);
     roomCode = $("roomCode").value.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 10) || "COAST";
-    player.x = -3; player.z = -6;
+    player.x = 0; player.z = 0;
     started = true;
     lobby.classList.add("is-hidden");
     hud.classList.remove("is-hidden");
@@ -776,7 +844,8 @@ function setupUI() {
     if (!renderer || !camera) return;
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.25 : 1.65));
+    renderScale = Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.15 : 1.45);
+    renderer.setPixelRatio(renderScale);
     renderer.setSize(innerWidth, innerHeight, false);
     if (started) $("touchControls").classList.toggle("is-hidden", innerWidth >= 681);
   });
@@ -929,6 +998,15 @@ function animate() {
   if (now - fpsStart > 600) {
     const fps = Math.round(fpsFrames * 1000 / (now - fpsStart));
     $("fpsLabel").textContent = String(clamp(fps, 1, 60));
+    fpsAverage = fpsAverage * 0.72 + fps * 0.28;
+    if (now - lastQualityAdjust > 1800) {
+      const maxScale = Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.15 : 1.45);
+      if (fpsAverage < 52) renderScale = Math.max(0.85, renderScale - 0.12);
+      else if (fpsAverage > 59) renderScale = Math.min(maxScale, renderScale + 0.035);
+      renderer.setPixelRatio(renderScale);
+      renderer.setSize(innerWidth, innerHeight, false);
+      lastQualityAdjust = now;
+    }
     fpsFrames = 0;
     fpsStart = now;
   }
@@ -944,3 +1022,4 @@ const clock = new THREE.Clock();
 setupUI();
 initScene();
 animate();
+
