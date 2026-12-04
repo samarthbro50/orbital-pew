@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#123d47">
+    <meta name="description" content="A little coastal city to wander, eat, talk, and hang out with friends.">
+    <title>Coastline City — Find your own corner</title>
+    <link rel="preconnect" href="/vendor/three.module.js">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/socket.io/socket.io.js" defer></script>
+    <script type="module" src="/game.js"></script>
+  </head>
+  <body>
+    <canvas id="game" aria-label="Coastline City 3D game"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <main id="lobby" class="lobby">
+      <div class="lobby-topline">
+        <a class="wordmark" href="#" aria-label="Coastline City home">
+          <span class="mark">c</span><span>coastline<span class="wordmark-city"> city</span></span>
+        </a>
+        <span class="season-tag"><i></i> A LITTLE WORLD ONLINE</span>
+      </div>
+      <div class="lobby-content">
+        <section class="hero-copy">
+          <div class="eyebrow"><span class="sun-icon">✳</span> YOUR DAY, YOUR PACE</div>
+          <h1>Find your<br><em>own corner.</em></h1>
+          <p>Wander a sunlit seaside town. Grab a table, say hello, or watch the evening roll in with friends.</p>
+          <div class="lobby-form">
+            <label class="field-label" for="playerName">YOUR NAME</label>
+            <input id="playerName" maxlength="18" autocomplete="nickname" placeholder="What should we call you?">
+            <label class="field-label room-label" for="roomCode">ROOM CODE <span>Share it with a friend</span></label>
+            <div class="room-entry"><span>⌘</span><input id="roomCode" maxlength="10" autocomplete="off" placeholder="COAST"><small>UP TO 16 FRIENDS</small></div>
+            <button id="startButton" class="start-button"><span>Step into the city</span><span class="arrow">↗</span></button>
+            <div id="lobbyError" class="lobby-error" role="status"></div>
+          </div>
+          <div class="lobby-note"><span>✧</span> No downloads. Just open a room and roam.</div>
+        </section>
+        <aside class="lobby-side">
+          <div class="preview-card">
+            <div class="preview-glow"></div>
+            <div class="preview-image">
+              <span class="preview-label">SOUTH BAY · 06:42 PM</span>
+              <span class="preview-sun"></span>
+              <span class="preview-coast"></span>
+              <span class="preview-sea"></span>
+              <span class="preview-palm palm-one">♣</span><span class="preview-palm palm-two">♣</span>
+              <span class="preview-building building-one"></span><span class="preview-building building-two"></span>
+            </div>
+            <div class="preview-caption"><div><strong>Golden hour, every hour.</strong><span>South Bay is waiting for you.</span></div><span class="live-dot">● LIVE</span></div>
+          </div>
+          <div class="feature-grid">
+            <div class="feature-item"><span class="feature-icon">☼</span><strong>Walk in</strong><small>Restaurants · hotel rooms</small></div>
+            <div class="feature-item"><span class="feature-icon">⌁</span><strong>Say hello</strong><small>Locals · friends · new faces</small></div>
+            <div class="feature-item"><span class="feature-icon">◉</span><strong>Take a break</strong><small>Beach · snacks · slow days</small></div>
+          </div>
+          <div class="lobby-footer"><span>Made for the unhurried.</span><span>WASD to roam · E to interact</span></div>
+        </aside>
+      </div>
+      <div class="lobby-bottom"><span>COASTLINE CITY</span><span>TAKE THE SCENIC ROUTE <b>↗</b></span><span>© 2026</span></div>
+    </main>
+
+    <div id="gameHud" class="game-hud is-hidden">
+      <header class="hud-top">
+        <div class="hud-brand"><span class="mini-mark">c</span><div><strong>COASTLINE CITY</strong><small>SOUTH BAY · <span id="clockLabel">GOLDEN HOUR</span></small></div></div>
+        <div class="hud-center"><span class="location-glyph">⌖</span><span id="locationLabel">Boardwalk</span></div>
+        <div class="hud-status"><span id="connectionStatus" class="connection-status"><i></i><span>Connecting</span></span><span class="room-chip">ROOM <b id="roomLabel">COAST</b><button id="copyRoom" title="Copy invite link" aria-label="Copy invite link">⧉</button></span><span class="fps-chip"><b id="fpsLabel">60</b> FPS</span></div>
+      </header>
+
+      <aside class="hud-left">
+        <div class="mini-map-card"><div class="mini-map-heading"><span>AROUND YOU</span><span>N ↑</span></div><canvas id="miniMap" width="220" height="164"></canvas><div class="map-caption"><i></i> SOUTH BAY DISTRICT</div></div>
+        <div class="vibe-card"><span class="vibe-icon">✦</span><div><small>YOUR VIBE</small><strong id="vibeLabel">Easygoing</strong></div><div class="energy"><span id="energyFill"></span></div></div>
+      </aside>
+
+      <aside class="hud-right">
+        <button id="peopleButton" class="people-card"><span class="people-avatar-stack"><i>☻</i><i>☺</i><i>☻</i></span><span><strong id="peopleCount">1 here</strong><small>in this little corner</small></span><b>⌄</b></button>
+        <div id="peoplePanel" class="people-panel is-hidden"><div class="panel-heading"><span>ROOMMATES</span><button data-close="peoplePanel">×</button></div><div id="peopleList"></div><small>Room codes are shareable. Be kind and keep personal details private.</small></div>
+        <button id="chatToggle" class="chat-toggle"><span>☏</span> TOWN CHAT <kbd>ENTER</kbd></button>
+        <div id="chatPanel" class="chat-panel is-hidden"><div class="panel-heading"><span>THE BOARDWALK <i>●</i></span><button data-close="chatPanel">×</button></div><div id="chatMessages" class="chat-messages"><p class="chat-note">Say something nice. Keep personal details private.</p></div><form id="chatForm"><input id="chatInput" maxlength="140" placeholder="Say hello…" autocomplete="off"><button type="submit" aria-label="Send message">↗</button></form></div>
+      </aside>
+
+      <div id="interactionHint" class="interaction-hint is-hidden"><span class="keycap">E</span><span id="interactionLabel">Talk</span><span class="hint-dot">·</span><span id="interactionDetail">Say hello to Mira</span></div>
+      <div class="hud-bottom">
+        <div class="control-legend"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>SHIFT</kbd> Jog</span><span><kbd>DRAG</kbd> Look</span><span><kbd>E</kbd> Interact</span></div>
+        <div class="quick-actions"><button id="waveButton" title="Wave to someone"><span>↗</span> WAVE</button><button id="danceButton" title="Do a little dance"><span>♪</span> GROOVE</button></div>
+      </div>
+      <div id="toast" class="toast" role="status"></div>
+
+      <div id="dialogue" class="dialogue is-hidden"><div class="dialogue-avatar" id="dialogueAvatar">M</div><div class="dialogue-copy"><small id="dialogueRole">LOCAL GUIDE</small><strong id="dialogueName">Mira</strong><p id="dialogueLine">The light is lovely over by the water right now.</p></div><button id="dialogueClose" aria-label="Close conversation">×</button></div>
+      <div id="touchControls" class="touch-controls is-hidden" aria-label="Touch movement controls"><div class="touch-pad"><button data-move="forward">▲</button><div><button data-move="left">◀</button><button data-move="back">▼</button><button data-move="right">▶</button></div></div><div class="touch-acts"><button id="touchInteract">E<br><small>ACT</small></button><button id="touchWave">↗<br><small>WAVE</small></button></div></div>
+    </div>
+
+    <script>
+      const roomFromLink = new URLSearchParams(location.search).get("room");
+      if (roomFromLink) document.getElementById("roomCode").value = roomFromLink.toUpperCase().slice(0, 10);
+    </script>
+  </body>
+</html>
